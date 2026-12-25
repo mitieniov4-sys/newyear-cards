@@ -12,7 +12,8 @@ const TOKENS = {
 
 const params = new URLSearchParams(location.search);
 const id = (params.get("id") || "demo").toLowerCase();
-const key = TOKENS[id];
+const paramsKey = params.get("key");
+const key = paramsKey || TOKENS[id];
 const idOk = /^[a-z0-9-]{2,30}$/.test(id) && Boolean(key);
 
 const codeBox = document.getElementById("code");
