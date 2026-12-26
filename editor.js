@@ -38,7 +38,9 @@ function status(message, isError = false) {
 }
 
 async function loadPython() {
-  if (!idOk) throw new Error("Неизвестный участник.");
+  if (!idOk) {
+    throw new Error("Неизвестный участник.");
+  }
 
   if (!pyodide) {
     status("Загружаем Python в браузере…");
@@ -124,6 +126,17 @@ json.dumps({
 })
 `;
 
+    // Проверка наличия функций в собираемом Python-коде
+    console.log(
+      "Проверка star в setup:",
+      setup.includes("def star(")
+    );
+
+    console.log(
+      "Проверка star в итоговом коде:",
+      resultCode.includes("def star(")
+    );
+
     const raw = await py.runPythonAsync(resultCode);
     const result = JSON.parse(raw);
 
@@ -131,8 +144,10 @@ json.dumps({
       throw new Error("Слишком много объектов. Максимум 3000.");
     }
 
+    // Рисуем результат на графическом холсте
     CardGraphics.render(drawingCanvas, result.commands);
 
+    // Пока сохраняем старый формат настроек открытки
     const config = {
       message: result.message,
       tree_color: result.tree_color,
@@ -157,7 +172,9 @@ json.dumps({
     status("Рисунок готов!");
 
   } catch (e) {
+    console.error(e);
     status("Ошибка: " + e.message, true);
+
   } finally {
     running = false;
     runButton.disabled = false;
@@ -166,6 +183,7 @@ json.dumps({
 
 function publish(configJson) {
   const form = document.createElement("form");
+
   form.method = "POST";
   form.action = API_URL;
   form.target = "submitFrame";
@@ -178,9 +196,11 @@ function publish(configJson) {
     code: configJson
   })) {
     const input = document.createElement("input");
+
     input.type = "hidden";
     input.name = name;
     input.value = value;
+
     form.appendChild(input);
   }
 
@@ -193,7 +213,9 @@ runButton.addEventListener("click", runAndPublish);
 
 codeBox.addEventListener("input", () => {
   clearTimeout(timer);
+
   status("Изменения ожидают запуска…");
+
   timer = setTimeout(runAndPublish, 1400);
 });
 
