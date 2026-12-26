@@ -28,23 +28,25 @@ document.getElementById("studentId").textContent = id;
 document.getElementById("cardLink").href = cardUrl.href;
 document.getElementById("preview").src = cardUrl.href;
 
-let pyodide = null, timer = null, running = false;
+let pyodide = null;
+let timer = null;
+let running = false;
 
-function status(message, isError=false) {
+function status(message, isError = false) {
   statusBox.textContent = message;
   statusBox.style.color = isError ? "#b42318" : "#1769aa";
 }
 
 async function loadPython() {
   if (!idOk) throw new Error("Неизвестный участник.");
+
   if (!pyodide) {
     status("Загружаем Python в браузере…");
     pyodide = await loadPyodide();
   }
+
   return pyodide;
 }
-
-
 
 async function runAndPublish() {
   if (running) return;
@@ -59,6 +61,7 @@ async function runAndPublish() {
 
     const setup = `
 import json
+import math
 
 commands = []
 
@@ -85,6 +88,23 @@ def polygon(points, color):
 
 def text(x, y, message, size, color):
     commands.append({"type": "text", "args": [x, y, str(message), size, color]})
+
+def clear():
+    commands.clear()
+
+def star(x, y, radius, color):
+    points = []
+
+    for i in range(10):
+        angle = -math.pi / 2 + i * math.pi / 5
+        r = radius if i % 2 == 0 else radius * 0.4
+
+        px = x + r * math.cos(angle)
+        py = y + r * math.sin(angle)
+
+        points.append([px, py])
+
+    polygon(points, color)
 `;
 
     const resultCode = setup + "\n" + codeBox.value + `
@@ -130,7 +150,8 @@ json.dumps({
     publish(payload);
 
     document.getElementById("preview").contentWindow.postMessage(
-      {type: "refresh-card"}, "*"
+      { type: "refresh-card" },
+      "*"
     );
 
     status("Рисунок готов!");
@@ -142,8 +163,6 @@ json.dumps({
     runButton.disabled = false;
   }
 }
-
-
 
 function publish(configJson) {
   const form = document.createElement("form");
