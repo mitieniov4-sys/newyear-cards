@@ -19,6 +19,7 @@ const idOk = /^[a-z0-9-]{2,30}$/.test(id) && Boolean(key);
 const codeBox = document.getElementById("code");
 const statusBox = document.getElementById("status");
 const runButton = document.getElementById("run");
+const drawingCanvas = document.getElementById("drawingCanvas");
 
 const cardUrl = new URL("card.html", location.href);
 cardUrl.searchParams.set("id", id);
@@ -43,19 +44,68 @@ async function loadPython() {
   return pyodide;
 }
 
+
 async function runAndPublish() {
   if (running) return;
+
   running = true;
   runButton.disabled = true;
 
   try {
     status("Выполняем Python…");
+
     const py = await loadPython();
 
+    // Создаём графические команды Python
+    await py.runPythonAsync(`
+import json
+
+commands = []
+
+def background(color):
+    commands.append({"type": "background", "args": [color]})
+
+def circle(x, y, radius, color):
+    commands.append({"type": "circle", "args": [x, y, radius, color]})
+
+def rectangle(x, y, width, height, color):
+    commands.append({"type": "rectangle", "args": [x, y, width, height, color]})
+
+def triangle(x, y, width, height, color):
+    commands.append({"type": "triangle", "args": [x, y, width, height, color]})
+
+def line(x1, y1, x2, y2, color, width=1):
+    commands.append({"type": "line", "args": [x1, y1, x2, y2, color, width]})
+
+def ellipse(x, y, width, height, color):
+    commands.append({"type": "ellipse", "args": [x, y, width, height, color]})
+
+def polygon(points, color):
+    commands.append({"type": "polygon", "args": [points, color]})
+
+def text(x, y, message, size, color):
+    commands.append({"type": "text", "args": [x, y, str(message), size, color]})
+`);
+
+    // Выполняем код ребёнка
     await py.runPythonAsync(codeBox.value);
 
+    // Получаем команды рисования
+    const rawCommands = await py.runPythonAsync(`
+json.dumps(commands)
+`);
+
+    const commands = JSON.parse(rawCommands);
+
+    if (commands.length > 3000) {
+      throw new Error("Слишком много графических объектов. Максимум 3000.");
+    }
+
+    // Рисуем на Canvas
+    CardGraphics.render(drawingCanvas, commands);
+
+    // Сохраняем старую систему открыток
     const raw = await py.runPythonAsync(`
-import json
 json.dumps({
   "message": str(globals().get("message", "С Новым годом!"))[:90],
   "tree_color": str(globals().get("tree_color", "#16834A"))[:30],
@@ -66,20 +116,23 @@ json.dumps({
 `);
 
     const config = JSON.parse(raw);
+
     config.snow_count = Math.max(0, Math.min(250, config.snow_count));
     config.ornament_colors = config.ornament_colors.slice(0, 12);
 
     const payload = JSON.stringify(config);
+
     if (payload.length > 5000) {
       throw new Error("Слишком большой результат открытки.");
     }
 
     publish(payload);
+
     document.getElementById("preview").contentWindow.postMessage(
-      {type:"refresh-card"}, "*"
+      {type: "refresh-card"}, "*"
     );
 
-    status("Готово! Открытка обновляется по отдельной ссылке.");
+    status("Рисунок готов!");
 
   } catch (e) {
     status("Ошибка: " + e.message, true);
@@ -88,6 +141,7 @@ json.dumps({
     runButton.disabled = false;
   }
 }
+
 
 function publish(configJson) {
   const form = document.createElement("form");
