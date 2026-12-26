@@ -45,6 +45,7 @@ async function loadPython() {
 }
 
 
+
 async function runAndPublish() {
   if (running) return;
 
@@ -56,8 +57,7 @@ async function runAndPublish() {
 
     const py = await loadPython();
 
-    // Создаём графические команды Python
-    await py.runPythonAsync(`
+    const setup = `
 import json
 
 commands = []
@@ -85,40 +85,41 @@ def polygon(points, color):
 
 def text(x, y, message, size, color):
     commands.append({"type": "text", "args": [x, y, str(message), size, color]})
-`);
+`;
 
-    // Выполняем код ребёнка
-    await py.runPythonAsync(codeBox.value);
+    const resultCode = setup + "\n" + codeBox.value + `
 
-    // Получаем команды рисования
-    const rawCommands = await py.runPythonAsync(`
-json.dumps(commands)
-`);
+json.dumps({
+    "commands": commands,
+    "message": str(globals().get("message", "С Новым годом!"))[:90],
+    "tree_color": str(globals().get("tree_color", "#16834A"))[:30],
+    "star_color": str(globals().get("star_color", "#FFD54A"))[:30],
+    "snow_count": int(globals().get("snow_count", 90)),
+    "ornament_colors": [
+        str(x)[:30] for x in globals().get(
+            "ornament_colors",
+            ["#F44336", "#42A5F5", "#FFD54A"]
+        )
+    ]
+})
+`;
 
-    const commands = JSON.parse(rawCommands);
+    const raw = await py.runPythonAsync(resultCode);
+    const result = JSON.parse(raw);
 
-    if (commands.length > 3000) {
-      throw new Error("Слишком много графических объектов. Максимум 3000.");
+    if (result.commands.length > 3000) {
+      throw new Error("Слишком много объектов. Максимум 3000.");
     }
 
-    // Рисуем на Canvas
-    CardGraphics.render(drawingCanvas, commands);
+    CardGraphics.render(drawingCanvas, result.commands);
 
-    // Сохраняем старую систему открыток
-    const raw = await py.runPythonAsync(`
-json.dumps({
-  "message": str(globals().get("message", "С Новым годом!"))[:90],
-  "tree_color": str(globals().get("tree_color", "#16834A"))[:30],
-  "star_color": str(globals().get("star_color", "#FFD54A"))[:30],
-  "snow_count": int(globals().get("snow_count", 90)),
-  "ornament_colors": [str(x)[:30] for x in globals().get("ornament_colors", ["#F44336","#42A5F5","#FFD54A"])]
-})
-`);
-
-    const config = JSON.parse(raw);
-
-    config.snow_count = Math.max(0, Math.min(250, config.snow_count));
-    config.ornament_colors = config.ornament_colors.slice(0, 12);
+    const config = {
+      message: result.message,
+      tree_color: result.tree_color,
+      star_color: result.star_color,
+      snow_count: Math.max(0, Math.min(250, result.snow_count)),
+      ornament_colors: result.ornament_colors.slice(0, 12)
+    };
 
     const payload = JSON.stringify(config);
 
@@ -141,6 +142,7 @@ json.dumps({
     runButton.disabled = false;
   }
 }
+
 
 
 function publish(configJson) {
