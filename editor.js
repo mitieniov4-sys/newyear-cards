@@ -14,19 +14,20 @@ const params = new URLSearchParams(location.search);
 const id = (params.get("id") || "demo").toLowerCase();
 const paramsKey = params.get("key");
 const key = paramsKey || TOKENS[id];
+
 const idOk = /^[a-z0-9-]{2,30}$/.test(id) && Boolean(key);
 
 const codeBox = document.getElementById("code");
 const statusBox = document.getElementById("status");
 const runButton = document.getElementById("run");
-const drawingCanvas = document.getElementById("drawingCanvas");
+const preview = document.getElementById("preview");
 
 const cardUrl = new URL("card.html", location.href);
 cardUrl.searchParams.set("id", id);
 
 document.getElementById("studentId").textContent = id;
 document.getElementById("cardLink").href = cardUrl.href;
-document.getElementById("preview").src = cardUrl.href;
+preview.src = cardUrl.href;
 
 let pyodide = null;
 let timer = null;
@@ -39,11 +40,11 @@ function status(message, isError = false) {
 
 async function loadPython() {
   if (!idOk) {
-    throw new Error("Неизвестный участник.");
+    throw new Error("Неизвестный участник или отсутствует ключ доступа.");
   }
 
   if (!pyodide) {
-    status("Загружаем Python в браузере…");
+    status("Загружаем Python…");
     pyodide = await loadPyodide();
   }
 
@@ -61,58 +62,12 @@ async function runAndPublish() {
 
     const py = await loadPython();
 
-    const setup = `
+    await py.runPythonAsync(codeBox.value);
+
+    const raw = await py.runPythonAsync(`
 import json
-import math
-
-commands = []
-
-def background(color):
-    commands.append({"type": "background", "args": [color]})
-
-def circle(x, y, radius, color):
-    commands.append({"type": "circle", "args": [x, y, radius, color]})
-
-def rectangle(x, y, width, height, color):
-    commands.append({"type": "rectangle", "args": [x, y, width, height, color]})
-
-def triangle(x, y, width, height, color):
-    commands.append({"type": "triangle", "args": [x, y, width, height, color]})
-
-def line(x1, y1, x2, y2, color, width=1):
-    commands.append({"type": "line", "args": [x1, y1, x2, y2, color, width]})
-
-def ellipse(x, y, width, height, color):
-    commands.append({"type": "ellipse", "args": [x, y, width, height, color]})
-
-def polygon(points, color):
-    commands.append({"type": "polygon", "args": [points, color]})
-
-def text(x, y, message, size, color):
-    commands.append({"type": "text", "args": [x, y, str(message), size, color]})
-
-def clear():
-    commands.clear()
-
-def star(x, y, radius, color):
-    points = []
-
-    for i in range(10):
-        angle = -math.pi / 2 + i * math.pi / 5
-        r = radius if i % 2 == 0 else radius * 0.4
-
-        px = x + r * math.cos(angle)
-        py = y + r * math.sin(angle)
-
-        points.append([px, py])
-
-    polygon(points, color)
-`;
-
-    const resultCode = setup + "\n" + codeBox.value + `
 
 json.dumps({
-    "commands": commands,
     "message": str(globals().get("message", "С Новым годом!"))[:90],
     "tree_color": str(globals().get("tree_color", "#16834A"))[:30],
     "star_color": str(globals().get("star_color", "#FFD54A"))[:30],
@@ -124,37 +79,16 @@ json.dumps({
         )
     ]
 })
-`;
+`);
 
-    // Проверка наличия функций в собираемом Python-коде
-    console.log(
-      "Проверка star в setup:",
-      setup.includes("def star(")
+    const config = JSON.parse(raw);
+
+    config.snow_count = Math.max(
+      0,
+      Math.min(250, config.snow_count)
     );
 
-    console.log(
-      "Проверка star в итоговом коде:",
-      resultCode.includes("def star(")
-    );
-
-    const raw = await py.runPythonAsync(resultCode);
-    const result = JSON.parse(raw);
-
-    if (result.commands.length > 3000) {
-      throw new Error("Слишком много объектов. Максимум 3000.");
-    }
-
-    // Рисуем результат на графическом холсте
-    CardGraphics.render(drawingCanvas, result.commands);
-
-    // Пока сохраняем старый формат настроек открытки
-    const config = {
-      message: result.message,
-      tree_color: result.tree_color,
-      star_color: result.star_color,
-      snow_count: Math.max(0, Math.min(250, result.snow_count)),
-      ornament_colors: result.ornament_colors.slice(0, 12)
-    };
+    config.ornament_colors = config.ornament_colors.slice(0, 12);
 
     const payload = JSON.stringify(config);
 
@@ -164,12 +98,12 @@ json.dumps({
 
     publish(payload);
 
-    document.getElementById("preview").contentWindow.postMessage(
+    preview.contentWindow.postMessage(
       { type: "refresh-card" },
       "*"
     );
 
-    status("Рисунок готов!");
+    status("Готово! Открытка обновлена.");
 
   } catch (e) {
     console.error(e);
@@ -190,11 +124,13 @@ function publish(configJson) {
   form.acceptCharset = "UTF-8";
   form.style.display = "none";
 
-  for (const [name, value] of Object.entries({
-    id,
-    key,
+  const values = {
+    id: id,
+    key: key,
     code: configJson
-  })) {
+  };
+
+  for (const [name, value] of Object.entries(values)) {
     const input = document.createElement("input");
 
     input.type = "hidden";
